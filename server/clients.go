@@ -274,10 +274,15 @@ func (s *IDPServer) deleteClientTokensLocked(clientID string) {
 			delete(s.accessToken, token)
 		}
 	}
+	removed := false
 	for token, ar := range s.refreshToken {
 		if ar.ClientID == clientID {
 			delete(s.refreshToken, token)
+			removed = true
 		}
+	}
+	if removed {
+		s.persistRefreshTokensLocked()
 	}
 }
 
