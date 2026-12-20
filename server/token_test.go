@@ -586,7 +586,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 
 			// Set up test data
 			if tt.refreshToken == "valid-refresh-token" {
-				s.refreshToken[tt.refreshToken] = &AuthRequest{
+				s.refreshToken[refreshTokenKey(tt.refreshToken)] = &AuthRequest{
 					FunnelRP: &FunnelClient{
 						ID:     "test-client",
 						Secret: "test-secret",
@@ -610,7 +610,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 					},
 				}
 				// The refresh grant looks the user up again.
-				s.lc = newTestWhoIsClient(t, s.refreshToken[tt.refreshToken].RemoteUser, false)
+				s.lc = newTestWhoIsClient(t, s.refreshToken[refreshTokenKey(tt.refreshToken)].RemoteUser, false)
 
 				// Always set up the correct client for this refresh token
 				s.funnelClients["test-client"] = &FunnelClient{
@@ -620,7 +620,7 @@ func TestRefreshTokenFlow(t *testing.T) {
 
 				// Don't set up the wrong client - it should be rejected as unknown
 			} else if tt.refreshToken == "expired-token" {
-				s.refreshToken[tt.refreshToken] = &AuthRequest{
+				s.refreshToken[refreshTokenKey(tt.refreshToken)] = &AuthRequest{
 					FunnelRP: &FunnelClient{
 						ID:     "test-client",
 						Secret: "test-secret",
@@ -967,7 +967,7 @@ func TestRefreshTokenWithResources(t *testing.T) {
 					},
 				},
 			}
-			s.refreshToken[rt] = ar
+			s.refreshToken[refreshTokenKey(rt)] = ar
 			s.funnelClients["test-client"] = ar.FunnelRP
 			s.lc = newTestWhoIsClient(t, ar.RemoteUser, false)
 
@@ -1006,7 +1006,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	// Create refresh token with specific scopes
 	rt := "test-refresh-token-scopes"
 	originalScopes := []string{"openid", "profile"}
-	s.refreshToken[rt] = &AuthRequest{
+	s.refreshToken[refreshTokenKey(rt)] = &AuthRequest{
 		FunnelRP: &FunnelClient{
 			ID:     "test-client",
 			Secret: "test-secret",
@@ -1027,7 +1027,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 			},
 		},
 	}
-	s.lc = newTestWhoIsClient(t, s.refreshToken[rt].RemoteUser, false)
+	s.lc = newTestWhoIsClient(t, s.refreshToken[refreshTokenKey(rt)].RemoteUser, false)
 	s.funnelClients["test-client"] = &FunnelClient{
 		ID:     "test-client",
 		Secret: "test-secret",
@@ -1072,7 +1072,7 @@ func TestRefreshTokenScopePreservation(t *testing.T) {
 	}
 
 	// Verify the new refresh token also has the same scopes
-	if newRT, ok := s.refreshToken[tokenResp.RefreshToken]; ok {
+	if newRT, ok := s.refreshToken[refreshTokenKey(tokenResp.RefreshToken)]; ok {
 		if len(newRT.Scopes) != len(originalScopes) {
 			t.Errorf("new refresh token has %d scopes, expected %d", len(newRT.Scopes), len(originalScopes))
 		}
