@@ -176,3 +176,73 @@ func TestRefreshTokensNotStoredWithoutStateDir(t *testing.T) {
 		t.Errorf("a refresh tokens file was written without a state directory (stat error: %v)", err)
 	}
 }
+
+func TestDeletingClientRemovesItsStoredRefreshTokens(t *testing.T) {
+	dir := t.TempDir()
+	deleted := &FunnelClient{ID: "deleted-client", Secret: "s1"}
+	kept := &FunnelClient{ID: "kept-client", Secret: "s2"}
+
+	s := New(nil, dir, false, false, false)
+	addStoredFunnelClient(t, s, deleted)
+	addStoredFunnelClient(t, s, kept)
+	addStoredRefreshToken(t, s, "of-deleted", deleted, time.Now().Add(time.Hour))
+	addStoredRefreshToken(t, s, "of-kept", kept, time.Now().Add(time.Hour))
+
+	s.mu.Lock()
+	s.deleteClientTokensLocked(deleted.ID)
+	s.mu.Unlock()
+
+	after := newStoredServer(t, dir)
+	if _, ok := after.refreshToken[refreshTokenKey("of-deleted")]; ok {
+		t.Error("a deleted client's refresh token is still in the file")
+	}
+	if _, ok := after.refreshToken[refreshTokenKey("of-kept")]; !ok {
+		t.Error("another client's refresh token was removed from the file")
+	}
+}
+
+func TestCleanupRemovesExpiredRefreshTokensFromFile(t *testing.T) {
+	dir := t.TempDir()
+	fc := &FunnelClient{ID: "test-client", Secret: "s"}
+
+	s := New(nil, dir, false, false, false)
+	addStoredFunnelClient(t, s, fc)
+	addStoredRefreshToken(t, s, "valid", fc, time.Now().Add(time.Hour))
+	addStoredRefreshToken(t, s, "expiring", fc, time.Now().Add(-time.Second))
+
+	s.CleanupExpiredTokens()
+
+	data, err := os.ReadFile(filepath.Join(dir, refreshTokensFile))
+	if err != nil {
+		t.Fatalf("reading the stored tokens: %v", err)
+	}
+	var stored map[string]storedRefreshToken
+	if err := json.Unmarshal(data, &stored); err != nil {
+		t.Fatalf("decoding the stored tokens: %v", err)
+	}
+	if _, ok := stored[refreshTokenKey("expiring")]; ok {
+		t.Error("an expired refresh token is still in the file after cleanup")
+	}
+	if _, ok := stored[refreshTokenKey("valid")]; !ok {
+		t.Error("cleanup removed a valid refresh token from the file")
+	}
+}
+
+func TestUnreadableRefreshTokensFileIsMovedAside(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, refreshTokensFile)
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newStoredServer(t, dir)
+	if len(s.refreshToken) != 0 {
+		t.Errorf("started with %d refresh tokens from an empty file, want 0", len(s.refreshToken))
+	}
+	if _, err := os.Stat(path + ".unreadable"); err != nil {
+		t.Errorf("the unreadable file was not moved aside: %v", err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Errorf("the unreadable file is still in place (stat error: %v)", err)
+	}
+}

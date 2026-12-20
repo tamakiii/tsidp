@@ -45,8 +45,12 @@ func (s *IDPServer) getRefreshTokensPath() string {
 
 // LoadRefreshTokens reads the refresh tokens that an earlier run stored, so
 // that a client signed in before a restart can still refresh after it. It
-// must run after LoadFunnelClients. Expired tokens and tokens of funnel
-// clients that no longer exist are dropped.
+// must run after LoadFunnelClients: before it, every token's funnel client
+// looks deleted, and the tokens are dropped from memory and from the file.
+//
+// A file that cannot be read or decoded is moved aside and the server starts
+// with no refresh tokens. Losing them costs each client one sign-in; failing
+// here would stop the whole server.
 func (s *IDPServer) LoadRefreshTokens() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -56,16 +60,21 @@ func (s *IDPServer) LoadRefreshTokens() error {
 		return nil
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
+	if os.IsNotExist(err) {
+		return nil
 	}
-
 	var stored map[string]storedRefreshToken
-	if err := json.Unmarshal(data, &stored); err != nil {
-		return fmt.Errorf("decoding %s: %w", refreshTokensFile, err)
+	if err == nil {
+		err = json.Unmarshal(data, &stored)
+	}
+	if err != nil {
+		aside := path + ".unreadable"
+		slog.Error("could not read refresh tokens, starting without them",
+			slog.Any("error", err), slog.String("moved_to", aside))
+		if err := os.Rename(path, aside); err != nil {
+			return fmt.Errorf("moving %s aside: %w", refreshTokensFile, err)
+		}
+		return nil
 	}
 
 	now := time.Now()
@@ -128,6 +137,10 @@ func (s *IDPServer) storeRefreshTokensLocked() error {
 		return err
 	}
 	if _, err := tmp.Write(buf.Bytes()); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		return err
 	}
